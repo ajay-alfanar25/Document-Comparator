@@ -1,0 +1,14 @@
+.mode-tabs{display:flex;gap:8px;margin:0 0 18px;border-bottom:1px solid #dce5ee}
+.mode-tabs button{border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;background:transparent;color:#526b83;padding:11px 16px;font-weight:600}
+.mode-tabs button[aria-selected="true"]{background:#fff;border-color:#dce5ee;color:#153e63}
+.generic-metrics{grid-template-columns:repeat(4,1fr)}
+.generic-snippet{max-width:440px;max-height:4.5em;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;color:#536b81}
+.generic-review{margin-top:16px}
+.generic-review .side-by-side p{max-height:450px;overflow:auto}
+.replacement-fields{border:1px solid #dce5ee;border-radius:8px;margin:18px 0;padding:14px}
+.replacement-fields h3{margin:0 0 6px}
+.replacement-fields .settings-grid label{font-size:12px;color:#61798c}
+.replacement-fields input{display:block;width:100%;margin-top:5px;border:1px solid #c7d6e4;border-radius:6px;padding:8px;color:#23394f}
+.status.unchanged{background:#e1f4e9;color:#177752}
+.status.unavailable{background:#fff4cc;color:#805b00}
+@media(max-width:760px){.generic-metrics{grid-template-columns:1fr 1fr}.mode-tabs button{flex:1;padding:10px 6px}}
