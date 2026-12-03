@@ -37,6 +37,10 @@ async function extractContent(bytes:Uint8Array,pages:PageData[],crops:ContentCro
     }
    }
   }
+  if(crop.mask){
+   const mask=pdfRect(t,crop.mask);
+   page.drawRectangle({x:mask[0],y:mask[1],width:mask[2]-mask[0],height:mask[3]-mask[1],color:rgb(1,1,1)});
+  }
   page.setMediaBox(rect[0],rect[1],rect[2]-rect[0],rect[3]-rect[1]);page.setCropBox(rect[0],rect[1],rect[2]-rect[0],rect[3]-rect[1]);
   if((i+1)%10===0)postMessage({type:'progress',message:`Preparing extracted PDF: page ${i+1} / ${pages.length}`});
  }

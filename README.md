@@ -44,7 +44,7 @@ Choose **Generic PDF comparison** to compare two PDFs without compliance tags. P
 
 Choose **Content extractor** to upload one PDF, automatically estimate content bounds per page, review the cropped output, and export a separate PDF. Optional replacement is case-insensitive, matches whole words or phrases in selectable text inside the retained content area, and supports one find/replace pair per run. Image-only text and matches split across PDF text segments are not replaced; OCR is not provided.
 
-Crop detection is heuristic. Pages with no usable text use a conservative fallback, while landscape drawing pages are kept full-page to avoid clipping diagrams; these pages are flagged for manual review. Review every output page before export. Crop boxes and white replacement overlays do not securely erase underlying PDF content, so this is not a redaction tool.
+Crop detection is heuristic. Portrait pages sharing a repeated left-side approval template use a common crop that white-masks that column, removes recurring footers, and preserves visible padding on both sides with consistent dimensions. Pages with a different layout, no usable text, or landscape drawings are kept full-page and flagged for manual review. Review every output page before export. Crop boxes and white overlays do not securely erase underlying PDF content, so this is not a redaction tool.
 
 ## 4. Host for free
 

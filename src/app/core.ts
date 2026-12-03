@@ -8,7 +8,7 @@ export function textRange(segment:TextSegment,start:number,length:number,measure
 }
 export type Line = Rect & {text:string;page:number;segments?:TextSegment[]};
 export type PageData = {page:number;width:number;height:number;rotation:number;transform:number[];lines:Line[];all:Rect[];excluded:number};
-export type ContentCrop = {page:number;rect:Rect;fallback:boolean};
+export type ContentCrop = {page:number;rect:Rect;fallback:boolean;mask?:Rect};
 export type Point = {uid:string;section:string;heading:string;number:string;text:string;lines:Line[];remark:'comply'|'contractor-scope'|'other'|'none';tag:string;warnings:string[]};
 export type Issue = {page:number;message:string;text?:string};
 export type Parsed = {points:Point[];issues:Issue[];ignored:number};
@@ -103,11 +103,85 @@ export function comparePages(reference:PageData[],current:PageData[]):PageCompar
  return results;
 }
 export function detectContentCrops(pages:PageData[]):ContentCrop[]{
+ const portrait=pages.filter(page=>page.width<=page.height*1.2);
+ const repeated=new Map<string,Set<number>>();
+ const repeatedSide=new Map<string,Set<number>>();
+ type CropText={page:number;text:string;x:number;y:number;w:number;h:number};
+ const boxesByPage=new Map<number,CropText[]>();
+ function sideKey(page:PageData,box:CropText):string|undefined{
+  if(box.x+box.w>page.width*.24||box.y+box.h>page.height*.78)return;
+  const text=normalize(box.text).toLowerCase().replace(/\b\d+\s*$/u,'#');
+  return `${Math.round(box.x/page.width*20)}:${Math.round(box.y/page.height*20)}:${text}`;
+ }
+ function edgeKeys(page:PageData,box:CropText):string[]{
+  const text=normalize(box.text).toLowerCase().replace(/\bpage\s*(?:no\.?)?\s*\d+(?:\s*(?:of|\/)\s*\d+)?\b/gu,'page #').replace(/\b\d+\s*(?:of|\/)\s*\d+\b/gu,'#').replace(/^\d+$/u,'#'),keys:string[]=[];
+  if(box.y+box.h<=page.height*.075)keys.push('top');
+  if(box.y>=page.height*.78)keys.push('bottom');
+  if(box.x+box.w<=page.width*.04)keys.push('left');
+  if(box.x>=page.width*.96)keys.push('right');
+  return keys.map(edge=>{
+   const templateText=edge==='top'?text.replace(/\b\d+\s*$/u,'#'):text;
+   return `${edge}:${Math.round(box.x/page.width*20)}:${Math.round(box.y/page.height*20)}:${templateText}`;
+  });
+ }
+ for(const page of portrait){
+  const boxes=page.lines.flatMap(line=>line.segments?.length?line.segments.map(segment=>({page:line.page,...segment})): [{page:line.page,text:line.text,x:line.x,y:line.y,w:line.w,h:line.h}]);
+  boxesByPage.set(page.page,boxes);
+  for(const box of boxes)for(const key of edgeKeys(page,box)){
+   const found=repeated.get(key)||new Set<number>();found.add(page.page);repeated.set(key,found);
+  }
+  for(const box of boxes){const key=sideKey(page,box);if(key){const found=repeatedSide.get(key)||new Set<number>();found.add(page.page);repeatedSide.set(key,found);}}
+ }
+ const threshold=portrait.length<2?Infinity:Math.max(2,Math.ceil(portrait.length*.25));
+ const templates=new Set([...repeated].filter(([,found])=>found.size>=threshold).map(([key])=>key));
+ const sideTemplates=new Set([...repeatedSide].filter(([,found])=>found.size>=threshold).map(([key])=>key));
+ const excludedByPage=new Map<number,CropText[]>();
+ for(const page of portrait){
+  const boxes=boxesByPage.get(page.page)||[];
+  const excluded=boxes.filter(box=>edgeKeys(page,box).some(key=>templates.has(key)));
+  excludedByPage.set(page.page,excluded);
+ }
+ const sidebarPages:Array<{page:PageData;boxes:CropText[]}>=[];
+ for(const page of portrait){
+  const lines=(boxesByPage.get(page.page)||[]).filter(box=>box.y<page.height*.88);
+  const sidebar=lines.filter(box=>box.x+box.w<=page.width*.24);
+  const body=lines.filter(box=>box.x>=page.width*.26);
+  const repeatedSideBoxes=sidebar.filter(box=>{const key=sideKey(page,box);return key!==undefined&&sideTemplates.has(key);});
+  const sidebarRows=new Set(repeatedSideBoxes.map(box=>Math.round(box.y/page.height*20)));
+  const sidebarSpan=repeatedSideBoxes.length?Math.max(...repeatedSideBoxes.map(box=>box.y+box.h))-Math.min(...repeatedSideBoxes.map(box=>box.y)):0;
+  const hasSidebar=repeatedSideBoxes.length>=3&&sidebarRows.size>=3&&sidebarSpan>=page.height*.15&&body.length>=3&&Math.min(...body.map(box=>box.x))-Math.max(...sidebar.map(box=>box.x+box.w))>=page.width*.02;
+  if(hasSidebar)sidebarPages.push({page,boxes:sidebar});
+ }
+ const sidebarThreshold=portrait.length<2?1:Math.max(2,Math.ceil(portrait.length*.25));
+ const useSidebarLayout=sidebarPages.length>=sidebarThreshold;
+ const cropPages=useSidebarLayout?sidebarPages.map(({page})=>page):portrait;
+ const cropPageNumbers=new Set(cropPages.map(page=>page.page));
+ const footerTops=cropPages.flatMap(page=>(excludedByPage.get(page.page)||[]).filter(box=>box.x>=page.width*.15&&edgeKeys(page,box).some(key=>key.startsWith('bottom:'))).map(box=>box.y/page.height));
+ const footerTop=footerTops.length?Math.min(...footerTops):undefined;
+ const sidebarEdge=useSidebarLayout?Math.max(...sidebarPages.flatMap(({page,boxes})=>boxes.map(box=>(box.x+box.w)/page.width))):undefined;
+ const sidebarCutoff=sidebarEdge===undefined?undefined:Math.min(1,sidebarEdge+.015);
+ const contentByPage=new Map<number,CropText[]>();
+ for(const page of cropPages){
+  const excluded=excludedByPage.get(page.page)||[];
+  const lines=(boxesByPage.get(page.page)||[]).filter(box=>!excluded.includes(box)&&!(footerTop!==undefined&&box.y/page.height>=footerTop));
+  contentByPage.set(page.page,sidebarCutoff===undefined?lines:lines.filter(box=>(box.x+box.w)/page.width>sidebarCutoff));
+ }
+ const content=cropPages.flatMap(page=>(contentByPage.get(page.page)||[]).map(line=>({page,line})));
+ if(!content.length)return pages.map(page=>({page:page.page,rect:{x:0,y:0,w:page.width,h:page.height},fallback:true}));
+ const contentLeft=Math.min(...content.map(({page,line})=>line.x/page.width));
+ const leftBase=useSidebarLayout?Math.min(contentLeft,sidebarEdge??contentLeft):contentLeft;
+ const left=Math.max(0,leftBase-.025);
+ const top=Math.max(0,Math.min(...content.map(({page,line})=>line.y/page.height))-.025);
+ const right=Math.max(...content.map(({page,line})=>(line.x+line.w)/page.width))+.06;
+ const contentBottom=Math.max(...content.map(({page,line})=>(line.y+line.h)/page.height));
+ const footerLimit=footerTop!==undefined?Math.max(contentBottom,footerTop-.008):1;
+ const bottom=Math.min(1,contentBottom+.025,footerLimit);
  return pages.map(page=>{
   if(page.width>page.height*1.2)return {page:page.page,rect:{x:0,y:0,w:page.width,h:page.height},fallback:true};
-  const body=page.lines.filter(line=>line.y>=page.height*.05&&line.y+line.h<=page.height*.88),sidebar=body.filter(line=>line.x+line.w<=page.width*.16),main=body.filter(line=>line.x>=page.width*.16),hasSidebar=sidebar.length>=3&&main.length>0,content=hasSidebar?main:body;
-  if(!content.length)return {page:page.page,rect:{x:page.width*.17,y:page.height*.07,w:page.width*.77,h:page.height*.81},fallback:true};
-  const padX=Math.max(12,page.width*.018),padY=Math.max(12,page.height*.018),left=Math.max(hasSidebar?page.width*.15:0,Math.min(...content.map(line=>line.x))-padX),right=Math.min(page.width,Math.max(...content.map(line=>line.x+line.w))+padX),top=Math.max(0,Math.min(...content.map(line=>line.y))-padY),bottom=Math.min(page.height,Math.max(...content.map(line=>line.y+line.h))+padY);
-  return {page:page.page,rect:{x:left,y:top,w:Math.max(1,right-left),h:Math.max(1,bottom-top)},fallback:false};
+  if(useSidebarLayout&&!cropPageNumbers.has(page.page))return {page:page.page,rect:{x:0,y:0,w:page.width,h:page.height},fallback:true};
+  const fallback=!(contentByPage.get(page.page)?.length);
+  const rect={x:left*page.width,y:top*page.height,w:Math.max(1,(right-left)*page.width),h:Math.max(1,(bottom-top)*page.height)};
+  const mask=useSidebarLayout&&!fallback&&sidebarEdge!==undefined?{x:0,y:0,w:Math.min(sidebarEdge,contentLeft)*page.width,h:page.height}:undefined;
+  return {page:page.page,rect,fallback,mask};
  });
 }
