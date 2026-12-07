@@ -34,7 +34,7 @@ jobs:
         run: npm ci
 
       - name: Build Angular application
-        run: npm run build -- --base-href /statcom-pdf-comparator/
+        run: npm run build -- --base-href /Document-Comparator/
 
       - name: Upload build files
         uses: actions/upload-pages-artifact@v3

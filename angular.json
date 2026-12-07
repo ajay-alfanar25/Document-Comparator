@@ -13,6 +13,7 @@
                         "outputPath": "dist/statcom-pdf-comparator",
                         "index": "src/index.html",
                         "browser": "src/main.ts",
+                        "baseHref": "/Document-Comparator/",
                         "polyfills": [
                             "zone.js"
                         ],
